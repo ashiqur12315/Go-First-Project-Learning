@@ -26,6 +26,7 @@
 | `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, and `PORT`. |
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
 | `database/database.go` | `package database`: Dedicated data layer with in-memory thread-safe repository CRUD functions (`GetAllProducts`, `GetProductByID`, `CreateProduct`, `UpdateProduct`, `PatchProduct`, `DeleteProduct`, and `Reset`). |
+| `database/users.go` | `package database`: Defines `User` struct (`ID`, `FirstName`, `LastName`, `Email`, `Password`, `IsShopOwner`), in-memory `users` slice, and `(u User) Create() User` receiver function. |
 | `database/database_test.go` | `package database`: Complete unit test suite verifying CRUD operations, sentinel errors, and test isolation. |
 | `utils/response.go` | `package utils`: Reusable cross-package response utility functions (`SendData` for successful JSON responses, `SendError` for standard error JSON `{"message": "..."}`). |
 | `utils/response_test.go` | `package utils`: Unit test suite verifying `SendData` and `SendError` headers, status codes, and JSON payload encoding. |
@@ -35,6 +36,7 @@
 | `rest/handlers/create_product.go` | `package handlers`: Exported handler `CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/update_product.go` | `package handlers`: Exported handlers `UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/delete_product.go` | `package handlers`: Exported handler `DeleteProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/create_user.go` | `package handlers`: Exported handler `CreateUser` decoding JSON into `database.User` and invoking `newUser.Create()`. |
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
 | `rest/middleware/manager.go` | `package middleware`: Exported `Manager` and `Middleware` type to chain middlewares cleanly without nesting. |
@@ -236,6 +238,25 @@
   - `database.Reset()` restores the initial seed data.
   - Calling `database.Reset()` in test setup functions prevents cross-test state leakage.
 
+### 15. Go Receiver Functions & Method Syntax
+- **Methods on Structs**:
+  In Go, methods are functions defined with a special *receiver* argument between `func` and the method name:
+  ```go
+  func (u User) Create() User {
+      if u.ID != 0 {
+          return u
+      }
+      u.ID = len(users) + 1
+      users = append(users, u)
+      return u
+  }
+  ```
+- **Value Receiver vs. Pointer Receiver**:
+  - `(u User)` is a **value receiver** (operates on a copy of `User`). Because it mutates its local copy `u.ID`, it returns the updated `u` (`createdUser := newUser.Create()`).
+  - Pointer receivers `(u *User)` mutate the original struct in-place without needing to return it.
+- **Active Record / Self-Persisting Pattern**:
+  Allowing the struct instance to persist itself (`newUser.Create()`) attaches data operations directly to domain objects.
+
 ---
 
 ## 📡 Registered Endpoints
@@ -249,6 +270,7 @@
 | `PUT` | `/products/{id}` | Replaces all fields of an existing product |
 | `PATCH` | `/products/{id}` | Updates only provided fields (price, stock, etc.) |
 | `DELETE` | `/products/{id}` | Deletes product by ID |
+| `POST` | `/users` | Creates a new user via `(u User) Create()` |
 
 ---
 
@@ -266,6 +288,17 @@
   "description": "7-in-1 multi-port adapter with 4K HDMI",
   "price": 34.50,
   "stock": 40
+}
+```
+
+#### POST `/users`
+```json
+{
+  "first_name": "Jane",
+  "last_name": "Doe",
+  "email": "jane@example.com",
+  "password": "secretpassword",
+  "is_shop_owner": true
 }
 ```
 
@@ -394,3 +427,15 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Added `TestSendError` unit test in `utils/response_test.go`.
   - Refactored all error responses across handlers in `rest/handlers/` (`get_product.go`, `create_product.go`, `update_product.go`, `delete_product.go`) to use `utils.SendError(...)`.
   - Verified all 20 automated tests across `main`, `config`, `database`, and `utils` pass with 100% success.
+- **Session 18**:
+  - Created `database/users.go` with `User` struct (`ID`, `FirstName`, `LastName`, `Email`, `Password`, `IsShopOwner`), `users` in-memory slice, and receiver method `(u User) Store() User`.
+  - Created `rest/handlers/create_user.go` with `CreateUser` handler decoding JSON and calling `newUser.Store()`.
+  - Registered route `POST /users` in `rest/routes.go`.
+  - Added `TestCreateUser` in `main_test.go` covering 201 Created and 400 Bad Request.
+  - Added `database.ResetUsers()` in `database.Reset()` for test isolation.
+  - Verified all 21 automated tests across `main`, `config`, `database`, and `utils` pass with 100% success.
+- **Session 19**:
+  - Refactored receiver method name from `Store()` to `Create()` in `database/users.go` to match standard CRUD nomenclature (`newUser.Create()`).
+  - Completely removed unused `Store()` method.
+  - Updated `rest/handlers/create_user.go` to invoke `newUser.Create()`.
+  - Verified all 21 automated tests continue passing.

@@ -23,4 +23,7 @@ func RegisterRoutes(mux *http.ServeMux, manager *middleware.Manager) {
 	mux.Handle("PUT /products/{id}", http.HandlerFunc(handlers.UpdateProduct))
 	mux.Handle("PATCH /products/{id}", http.HandlerFunc(handlers.PatchProduct))
 	mux.Handle("DELETE /products/{id}", http.HandlerFunc(handlers.DeleteProduct))
+
+	// User REST API endpoints
+	mux.Handle("POST /users", http.HandlerFunc(handlers.CreateUser))
 }

@@ -243,3 +243,37 @@ func TestMiddlewareManagerExecutionOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateUser(t *testing.T) {
+	server := setupTestServer()
+	body := `{"first_name": "John", "last_name": "Doe", "email": "john@example.com", "password": "secret", "is_shop_owner": true}`
+	req := httptest.NewRequest("POST", "/users", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+
+	server.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", rr.Code)
+	}
+
+	var user database.User
+	if err := json.Unmarshal(rr.Body.Bytes(), &user); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if user.ID != 1 || user.FirstName != "John" || user.LastName != "Doe" || !user.IsShopOwner {
+		t.Fatalf("unexpected created user: %+v", user)
+	}
+
+	// Test invalid JSON payload
+	reqInvalid := httptest.NewRequest("POST", "/users", bytes.NewBufferString(`{invalid json`))
+	reqInvalid.Header.Set("Content-Type", "application/json")
+	rrInvalid := httptest.NewRecorder()
+
+	server.ServeHTTP(rrInvalid, reqInvalid)
+
+	if rrInvalid.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400 for invalid data, got %d", rrInvalid.Code)
+	}
+}

@@ -69,6 +69,7 @@ func Reset() {
 		},
 	}
 	nextID = 4
+	ResetUsers()
 }
 
 // GetAllProducts returns a copy of all products currently stored.
