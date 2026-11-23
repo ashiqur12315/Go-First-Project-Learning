@@ -16,29 +16,29 @@ func UpdateProduct(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Invalid product ID"})
+		utils.SendError(w, http.StatusBadRequest, "Invalid product ID")
 		return
 	}
 
 	var input models.Product
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON payload"})
+		utils.SendError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
 	}
 
 	// Basic validation for full replacement
 	if input.Name == "" || input.Price <= 0 {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Product name and positive price are required"})
+		utils.SendError(w, http.StatusBadRequest, "Product name and positive price are required")
 		return
 	}
 
 	updated, err := database.UpdateProduct(id, input)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
-			utils.SendData(w, http.StatusNotFound, map[string]string{"error": "Product not found"})
+			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}
-		utils.SendData(w, http.StatusInternalServerError, map[string]string{"error": "Failed to update product"})
+		utils.SendError(w, http.StatusInternalServerError, "Failed to update product")
 		return
 	}
 
@@ -50,33 +50,33 @@ func PatchProduct(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Invalid product ID"})
+		utils.SendError(w, http.StatusBadRequest, "Invalid product ID")
 		return
 	}
 
 	var input models.UpdateProductInput
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON payload"})
+		utils.SendError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
 	}
 
 	// Validation on provided partial fields
 	if input.Price != nil && *input.Price <= 0 {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Price must be greater than 0"})
+		utils.SendError(w, http.StatusBadRequest, "Price must be greater than 0")
 		return
 	}
 	if input.Stock != nil && *input.Stock < 0 {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Stock cannot be negative"})
+		utils.SendError(w, http.StatusBadRequest, "Stock cannot be negative")
 		return
 	}
 
 	patched, err := database.PatchProduct(id, input)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
-			utils.SendData(w, http.StatusNotFound, map[string]string{"error": "Product not found"})
+			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}
-		utils.SendData(w, http.StatusInternalServerError, map[string]string{"error": "Failed to update product"})
+		utils.SendError(w, http.StatusInternalServerError, "Failed to update product")
 		return
 	}
 

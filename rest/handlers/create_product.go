@@ -13,17 +13,17 @@ import (
 func CreateProduct(w http.ResponseWriter, r *http.Request) {
 	var input models.Product
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON payload"})
+		utils.SendError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
 	}
 
 	// Basic validation
 	if input.Name == "" {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Product name is required"})
+		utils.SendError(w, http.StatusBadRequest, "Product name is required")
 		return
 	}
 	if input.Price <= 0 {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Product price must be greater than 0"})
+		utils.SendError(w, http.StatusBadRequest, "Product price must be greater than 0")
 		return
 	}
 

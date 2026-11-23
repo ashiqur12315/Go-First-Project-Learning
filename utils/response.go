@@ -17,3 +17,9 @@ func SendData(w http.ResponseWriter, status int, data any) {
 		}
 	}
 }
+
+// SendError sends a standard JSON error response with an HTTP status code
+// and a message payload in the format {"message": "..."}.
+func SendError(w http.ResponseWriter, status int, message string) {
+	SendData(w, status, map[string]string{"message": message})
+}

@@ -20,17 +20,17 @@ func GetProductByID(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		utils.SendData(w, http.StatusBadRequest, map[string]string{"error": "Invalid product ID"})
+		utils.SendError(w, http.StatusBadRequest, "Invalid product ID")
 		return
 	}
 
 	product, err := database.GetProductByID(id)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
-			utils.SendData(w, http.StatusNotFound, map[string]string{"error": "Product not found"})
+			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}
-		utils.SendData(w, http.StatusInternalServerError, map[string]string{"error": "Failed to fetch product"})
+		utils.SendError(w, http.StatusInternalServerError, "Failed to fetch product")
 		return
 	}
 

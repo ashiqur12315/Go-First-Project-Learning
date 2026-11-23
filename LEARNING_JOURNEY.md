@@ -27,14 +27,14 @@
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
 | `database/database.go` | `package database`: Dedicated data layer with in-memory thread-safe repository CRUD functions (`GetAllProducts`, `GetProductByID`, `CreateProduct`, `UpdateProduct`, `PatchProduct`, `DeleteProduct`, and `Reset`). |
 | `database/database_test.go` | `package database`: Complete unit test suite verifying CRUD operations, sentinel errors, and test isolation. |
-| `utils/response.go` | `package utils`: Reusable cross-package utility functions including `SendData(w, status, data)` for standardized JSON responses. |
-| `utils/response_test.go` | `package utils`: Unit test suite verifying `SendData` headers, status code, and JSON payload encoding. |
+| `utils/response.go` | `package utils`: Reusable cross-package response utility functions (`SendData` for successful JSON responses, `SendError` for standard error JSON `{"message": "..."}`). |
+| `utils/response_test.go` | `package utils`: Unit test suite verifying `SendData` and `SendError` headers, status codes, and JSON payload encoding. |
 | `rest/server.go` | `package rest`: Encapsulates REST server setup — accepts `cfg *config.Config`, initializes `mux` and `manager`, calls `RegisterRoutes(mux, manager)`, wraps with `manager.Wrap(mux)`, and starts `http.ListenAndServe`. |
 | `rest/routes.go` | `package rest`: Single source of truth for routing — defines `RegisterRoutes(mux, manager)` and maps URL paths/methods to handler functions. |
-| `rest/handlers/get_product.go` | `package handlers`: Exported query handlers `GetAllProducts` and `GetProductByID` using `database.*` and `utils.SendData`. |
-| `rest/handlers/create_product.go` | `package handlers`: Exported handler `CreateProduct` with validation, database insertion, and `utils.SendData`. |
-| `rest/handlers/update_product.go` | `package handlers`: Exported handlers `UpdateProduct` and `PatchProduct` using `database.*` and `utils.SendData`. |
-| `rest/handlers/delete_product.go` | `package handlers`: Exported handler `DeleteProduct` using `database.*` and `utils.SendData`. |
+| `rest/handlers/get_product.go` | `package handlers`: Exported query handlers `GetAllProducts` and `GetProductByID` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/create_product.go` | `package handlers`: Exported handler `CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/update_product.go` | `package handlers`: Exported handlers `UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/delete_product.go` | `package handlers`: Exported handler `DeleteProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
 | `rest/middleware/manager.go` | `package middleware`: Exported `Manager` and `Middleware` type to chain middlewares cleanly without nesting. |
@@ -204,14 +204,16 @@
 - **Passing Configuration Down**:
   `cmd/serve.go` simply calls `rest.Start(cfg)`, keeping CLI/cmd code decoupled from HTTP server implementation details.
 
-### 13. Reusable Utility Functions (`utils/` package & `SendData`)
-- **Centralizing Cross-Cutting Helpers**: Utility functions like sending JSON responses (`utils.SendData`) are separated into a dedicated `utils/` package.
-- **Exported `utils.SendData`**:
+### 13. Reusable Utility Functions (`utils/` package & `SendData` / `SendError`)
+- **Centralizing Cross-Cutting Helpers**: Utility functions like sending JSON responses (`utils.SendData`) and standardized error responses (`utils.SendError`) are separated into a dedicated `utils/` package.
+- **Exported `utils.SendData` & `utils.SendError`**:
   ```go
   func SendData(w http.ResponseWriter, status int, data any)
+  func SendError(w http.ResponseWriter, status int, message string)
   ```
-  Sets `Content-Type: application/json`, writes status code, and encodes JSON payload cleanly.
-- **Handler Integration**: Handlers import `"go-first-project/utils"` and call `utils.SendData(w, status, data)` directly, eliminating unnecessary wrapper functions.
+  - `SendData` sets `Content-Type: application/json`, writes status code, and encodes JSON payload cleanly.
+  - `SendError` reuses `SendData` to emit standard JSON errors in the format `{"message": message}`.
+- **Handler Integration**: Handlers import `"go-first-project/utils"` and call `utils.SendData` and `utils.SendError` directly, eliminating boilerplate error maps across handlers.
 
 ### 14. Data Layer Abstraction & In-Memory Repository Pattern (`database/` package)
 - **Separation of Concerns (SoC)**:
@@ -386,3 +388,9 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Removed redundant `rest/handlers/helpers.go` file.
   - Refactored all handlers (`get_product.go`, `create_product.go`, `update_product.go`, `delete_product.go`) to import and directly call `utils.SendData(w, status, data)`.
   - Re-ran complete test suite; all 19 tests continue passing with 100% success.
+- **Session 17**:
+  - Implemented `utils.SendError(w, status, message)` in `utils/response.go` to emit standard error responses in `{"message": "..."}` JSON format.
+  - Reused `SendData` internally inside `SendError` to keep response serialization DRY.
+  - Added `TestSendError` unit test in `utils/response_test.go`.
+  - Refactored all error responses across handlers in `rest/handlers/` (`get_product.go`, `create_product.go`, `update_product.go`, `delete_product.go`) to use `utils.SendError(...)`.
+  - Verified all 20 automated tests across `main`, `config`, `database`, and `utils` pass with 100% success.
