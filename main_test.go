@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"go-first-project/config"
 	"go-first-project/database"
 	"go-first-project/models"
 	"go-first-project/rest"
 	"go-first-project/rest/middleware"
+	"go-first-project/utils"
 )
 
 func setupTestServer() http.Handler {
@@ -22,7 +24,8 @@ func setupTestServer() http.Handler {
 		middleware.CorsMiddleware,
 	)
 
-	rest.RegisterRoutes(mux, manager)
+	cfg := config.Load()
+	rest.RegisterRoutes(mux, manager, cfg)
 
 	return manager.Wrap(mux)
 }
@@ -275,5 +278,106 @@ func TestCreateUser(t *testing.T) {
 
 	if rrInvalid.Code != http.StatusBadRequest {
 		t.Fatalf("expected status 400 for invalid data, got %d", rrInvalid.Code)
+	}
+}
+
+func TestLoginSuccess(t *testing.T) {
+	server := setupTestServer()
+
+	// 1. Create a user
+	userBody := `{"first_name": "Alice", "last_name": "Smith", "email": "alice@example.com", "password": "mypassword123", "is_shop_owner": true}`
+	createReq := httptest.NewRequest("POST", "/users", bytes.NewBufferString(userBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	server.ServeHTTP(createRec, createReq)
+
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("failed to create user: status %d", createRec.Code)
+	}
+
+	// 2. Perform login
+	loginBody := `{"email": "alice@example.com", "password": "mypassword123"}`
+	loginReq := httptest.NewRequest("POST", "/login", bytes.NewBufferString(loginBody))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, loginReq)
+
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", loginRec.Code, loginRec.Body.String())
+	}
+
+	var res models.LoginResponse
+	if err := json.Unmarshal(loginRec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("failed to decode login response: %v", err)
+	}
+
+	if res.Token == "" {
+		t.Fatal("expected non-empty JWT token")
+	}
+
+	if res.User.Email != "alice@example.com" || res.User.FirstName != "Alice" || !res.User.IsShopOwner {
+		t.Fatalf("unexpected user response data: %+v", res.User)
+	}
+
+	// Verify token can be parsed and verified with our secret
+	cfg := config.Load()
+	claims, err := utils.VerifyJWT(res.Token, cfg.JwtSecret)
+	if err != nil {
+		t.Fatalf("failed to verify returned JWT token: %v", err)
+	}
+
+	if claims.Email != "alice@example.com" || !claims.IsShopOwner {
+		t.Fatalf("claims mismatch in token: %+v", claims)
+	}
+}
+
+func TestLoginInvalidPassword(t *testing.T) {
+	server := setupTestServer()
+
+	// Create user
+	userBody := `{"first_name": "Bob", "last_name": "Jones", "email": "bob@example.com", "password": "correctpassword", "is_shop_owner": false}`
+	createReq := httptest.NewRequest("POST", "/users", bytes.NewBufferString(userBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	server.ServeHTTP(createRec, createReq)
+
+	// Attempt login with wrong password
+	loginBody := `{"email": "bob@example.com", "password": "wrongpassword"}`
+	loginReq := httptest.NewRequest("POST", "/login", bytes.NewBufferString(loginBody))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, loginReq)
+
+	if loginRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401 for wrong password, got %d", loginRec.Code)
+	}
+}
+
+func TestLoginUserNotFound(t *testing.T) {
+	server := setupTestServer()
+
+	loginBody := `{"email": "nonexistent@example.com", "password": "anypassword"}`
+	loginReq := httptest.NewRequest("POST", "/login", bytes.NewBufferString(loginBody))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, loginReq)
+
+	if loginRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401 for non-existent user, got %d", loginRec.Code)
+	}
+}
+
+func TestLoginMissingFields(t *testing.T) {
+	server := setupTestServer()
+
+	// Missing password
+	loginBody := `{"email": "test@example.com", "password": ""}`
+	loginReq := httptest.NewRequest("POST", "/login", bytes.NewBufferString(loginBody))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, loginReq)
+
+	if loginRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400 for missing password, got %d", loginRec.Code)
 	}
 }

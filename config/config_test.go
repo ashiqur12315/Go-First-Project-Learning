@@ -23,6 +23,10 @@ func TestLoad(t *testing.T) {
 	if cfg.Version == "" {
 		t.Errorf("expected Version to be set, got empty string")
 	}
+
+	if cfg.JwtSecret == "" {
+		t.Errorf("expected JwtSecret to be set, got empty string")
+	}
 }
 
 func TestLoadEnvCustomFile(t *testing.T) {
@@ -36,6 +40,7 @@ func TestLoadEnvCustomFile(t *testing.T) {
 # Sample comment
 TEST_CUSTOM_KEY="custom_value"
 TEST_PORT='9090'
+TEST_JWT="my-custom-jwt-secret"
 `
 	if _, err := tmpFile.WriteString(content); err != nil {
 		t.Fatalf("failed to write to temp file: %v", err)
@@ -52,6 +57,10 @@ TEST_PORT='9090'
 
 	if val := os.Getenv("TEST_PORT"); val != "9090" {
 		t.Errorf("expected '9090', got %q", val)
+	}
+
+	if val := os.Getenv("TEST_JWT"); val != "my-custom-jwt-secret" {
+		t.Errorf("expected 'my-custom-jwt-secret', got %q", val)
 	}
 }
 

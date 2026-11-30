@@ -139,3 +139,31 @@ func TestDeleteProduct(t *testing.T) {
 		t.Fatalf("expected ErrNotFound when deleting already deleted product, got %v", err)
 	}
 }
+
+func TestGetUserByEmail(t *testing.T) {
+	setupTestDB(t)
+
+	user := User{
+		FirstName:   "Test",
+		LastName:    "User",
+		Email:       "test@example.com",
+		Password:    "secret",
+		IsShopOwner: false,
+	}
+	created := user.Create()
+
+	// Found
+	found, err := GetUserByEmail("test@example.com")
+	if err != nil {
+		t.Fatalf("unexpected error finding user by email: %v", err)
+	}
+	if found.ID != created.ID || found.Email != "test@example.com" {
+		t.Fatalf("mismatched user: %+v", found)
+	}
+
+	// Not found
+	_, err = GetUserByEmail("nobody@example.com")
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	}
+}

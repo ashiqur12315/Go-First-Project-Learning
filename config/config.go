@@ -11,6 +11,7 @@ type Config struct {
 	Version     string
 	ServiceName string
 	Port        string
+	JwtSecret   string
 }
 
 // LoadEnv reads a .env file and sets each key-value pair into the environment using os.Setenv.
@@ -69,5 +70,6 @@ func Load() *Config {
 		Version:     getEnv("VERSION", "1.0.0"),
 		ServiceName: getEnv("SERVICE_NAME", "product-service"),
 		Port:        getEnv("PORT", "8080"),
+		JwtSecret:   getEnv("JWT_SECRET", "super-secret-jwt-key-for-learning"),
 	}
 }

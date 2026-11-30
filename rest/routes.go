@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"net/http"
 
+	"go-first-project/config"
 	"go-first-project/rest/handlers"
 	"go-first-project/rest/middleware"
 )
 
 // RegisterRoutes registers all endpoints onto the provided ServeMux.
-// It accepts both mux and manager so route-specific middlewares can be attached when needed.
-func RegisterRoutes(mux *http.ServeMux, manager *middleware.Manager) {
+// It accepts mux, manager, and cfg so route-specific handlers and middlewares
+// have access to router, chaining, and application configuration.
+func RegisterRoutes(mux *http.ServeMux, manager *middleware.Manager, cfg *config.Config) {
 	// Hello test endpoint
 	mux.Handle("GET /hello", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "Hello, World!")
@@ -26,4 +28,5 @@ func RegisterRoutes(mux *http.ServeMux, manager *middleware.Manager) {
 
 	// User REST API endpoints
 	mux.Handle("POST /users", http.HandlerFunc(handlers.CreateUser))
+	mux.Handle("POST /login", handlers.Login(cfg))
 }

@@ -22,7 +22,7 @@ func Start(cfg *config.Config) {
 	)
 
 	// 2. Register all REST API endpoints
-	RegisterRoutes(mux, manager)
+	RegisterRoutes(mux, manager, cfg)
 
 	// 3. Wrap the router with all registered middlewares
 	rootHandler := manager.Wrap(mux)

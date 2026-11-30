@@ -25,18 +25,22 @@
 | `config/config_test.go` | `package config`: Unit test suite verifying `.env` parsing, comments, quotes, and fallback defaults. |
 | `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, and `PORT`. |
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
+| `models/auth.go` | `package models`: Domain entities and DTOs for authentication (`LoginInput`, `UserResponse`, `LoginResponse`). |
 | `database/database.go` | `package database`: Dedicated data layer with in-memory thread-safe repository CRUD functions (`GetAllProducts`, `GetProductByID`, `CreateProduct`, `UpdateProduct`, `PatchProduct`, `DeleteProduct`, and `Reset`). |
-| `database/users.go` | `package database`: Defines `User` struct (`ID`, `FirstName`, `LastName`, `Email`, `Password`, `IsShopOwner`), in-memory `users` slice, and `(u User) Create() User` receiver function. |
-| `database/database_test.go` | `package database`: Complete unit test suite verifying CRUD operations, sentinel errors, and test isolation. |
+| `database/users.go` | `package database`: Defines `User` struct, thread-safe in-memory `users` slice, `(u User) Create()` receiver function, `GetUserByEmail`, and `ResetUsers`. |
+| `database/database_test.go` | `package database`: Complete unit test suite verifying CRUD operations, user lookup by email, sentinel errors, and test isolation. |
 | `utils/response.go` | `package utils`: Reusable cross-package response utility functions (`SendData` for successful JSON responses, `SendError` for standard error JSON `{"message": "..."}`). |
 | `utils/response_test.go` | `package utils`: Unit test suite verifying `SendData` and `SendError` headers, status codes, and JSON payload encoding. |
-| `rest/server.go` | `package rest`: Encapsulates REST server setup — accepts `cfg *config.Config`, initializes `mux` and `manager`, calls `RegisterRoutes(mux, manager)`, wraps with `manager.Wrap(mux)`, and starts `http.ListenAndServe`. |
-| `rest/routes.go` | `package rest`: Single source of truth for routing — defines `RegisterRoutes(mux, manager)` and maps URL paths/methods to handler functions. |
+| `utils/jwt.go` | `package utils`: Pure Go standard-library HS256 JWT generator (`GenerateJWT`) and verifier (`VerifyJWT`) using `crypto/hmac`, `crypto/sha256`, and `encoding/base64`. |
+| `utils/jwt_test.go` | `package utils`: Unit test suite verifying JWT generation, claim parsing, signature validation, expiration, and error handling. |
+| `rest/server.go` | `package rest`: Encapsulates REST server setup — accepts `cfg *config.Config`, initializes `mux` and `manager`, calls `RegisterRoutes(mux, manager, cfg)`, wraps with `manager.Wrap(mux)`, and starts `http.ListenAndServe`. |
+| `rest/routes.go` | `package rest`: Single source of truth for routing — defines `RegisterRoutes(mux, manager, cfg)` and maps URL paths/methods to handler functions. |
 | `rest/handlers/get_product.go` | `package handlers`: Exported query handlers `GetAllProducts` and `GetProductByID` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/create_product.go` | `package handlers`: Exported handler `CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/update_product.go` | `package handlers`: Exported handlers `UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/delete_product.go` | `package handlers`: Exported handler `DeleteProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/create_user.go` | `package handlers`: Exported handler `CreateUser` decoding JSON into `database.User` and invoking `newUser.Create()`. |
+| `rest/handlers/login.go` | `package handlers`: Exported handler `Login(cfg)` authenticating email/password, issuing a JWT token, and returning sanitized user data. |
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
 | `rest/middleware/manager.go` | `package middleware`: Exported `Manager` and `Middleware` type to chain middlewares cleanly without nesting. |
@@ -257,6 +261,26 @@
 - **Active Record / Self-Persisting Pattern**:
   Allowing the struct instance to persist itself (`newUser.Create()`) attaches data operations directly to domain objects.
 
+### 16. Pure Standard-Library JWT Generation & Verification
+- **What is a JWT**: A signed token consisting of three dot-separated Base64URL-encoded parts:
+  $$\mathbf{Header} \ .\  \mathbf{Payload} \ .\  \mathbf{Signature}$$
+- **Base64URL Encoding without Padding**:
+  - RFC 7519 mandates standard URL-safe Base64 without `=` padding characters.
+  - In Go standard library, this is `base64.RawURLEncoding.EncodeToString(...)` and `base64.RawURLEncoding.DecodeString(...)`.
+- **HMAC-SHA256 Signing**:
+  - Standard library packages `crypto/hmac` and `crypto/sha256`:
+    ```go
+    mac := hmac.New(sha256.New, []byte(secret))
+    mac.Write([]byte(unsignedToken)) // "headerB64.payloadB64"
+    signature := mac.Sum(nil)
+    ```
+- **Constant-Time Verification Against Timing Attacks**:
+  - `hmac.Equal(actualSig, expectedSig)` checks signatures in constant time, preventing timing side-channel attacks where an attacker guesses signatures byte-by-byte based on response latency.
+- **Expiration Enforcement**:
+  - Claims encode `exp` as a Unix timestamp (`time.Now().Add(duration).Unix()`), verified with `time.Now().Unix() > claims.Exp`.
+- **Decoupled Handlers with Closures**:
+  - `handlers.Login(cfg *config.Config) http.HandlerFunc` captures configuration (`cfg.JwtSecret`) via closure while preserving standard `http.HandlerFunc` signatures.
+
 ---
 
 ## 📡 Registered Endpoints
@@ -271,6 +295,7 @@
 | `PATCH` | `/products/{id}` | Updates only provided fields (price, stock, etc.) |
 | `DELETE` | `/products/{id}` | Deletes product by ID |
 | `POST` | `/users` | Creates a new user via `(u User) Create()` |
+| `POST` | `/login` | Authenticates user credentials, returns signed JWT & sanitized user profile |
 
 ---
 
@@ -299,6 +324,28 @@
   "email": "jane@example.com",
   "password": "secretpassword",
   "is_shop_owner": true
+}
+```
+
+#### POST `/login`
+```json
+{
+  "email": "jane@example.com",
+  "password": "secretpassword"
+}
+```
+
+**Example 200 OK Response**:
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": 1,
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "email": "jane@example.com",
+    "is_shop_owner": true
+  }
 }
 ```
 
@@ -439,3 +486,14 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Completely removed unused `Store()` method.
   - Updated `rest/handlers/create_user.go` to invoke `newUser.Create()`.
   - Verified all 21 automated tests continue passing.
+- **Session 20**:
+  - Implemented pure Go standard-library JWT authentication generator and verifier in `utils/jwt.go` (HS256 using `crypto/hmac`, `crypto/sha256`, and `encoding/base64.RawURLEncoding`).
+  - Verified constant-time signature verification (`hmac.Equal`) to defend against timing side-channel attacks.
+  - Created unit test suite in `utils/jwt_test.go` verifying valid tokens, wrong secret rejection, expired token rejection, and malformed token rejection.
+  - Added `JWT_SECRET` to `.env` and `config/config.go` with fallback default; updated `config/config_test.go`.
+  - Enhanced `database/users.go` with `sync.RWMutex` for thread safety, `GetUserByEmail(email)` query function, and `ErrUserNotFound` sentinel error; added unit test `TestGetUserByEmail` in `database/database_test.go`.
+  - Defined authentication DTO models in `models/auth.go` (`LoginInput`, `UserResponse`, `LoginResponse`).
+  - Implemented `rest/handlers/login.go` with `Login(cfg)` validating credentials, issuing signed JWTs, and returning safe sanitized user info (omitting password).
+  - Updated `rest/routes.go` and `rest/server.go` to accept `cfg` and register `POST /login`.
+  - Added comprehensive integration tests in `main_test.go` (`TestLoginSuccess`, `TestLoginInvalidPassword`, `TestLoginUserNotFound`, `TestLoginMissingFields`).
+  - Verified all 30 automated tests across `main`, `config`, `database`, and `utils` pass with 100% success.
