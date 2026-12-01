@@ -20,8 +20,8 @@
 | File / Package | Purpose |
 | :--- | :--- |
 | `main.go` | Ultra-clean entry point (`package main`): 5 lines of code that simply calls `cmd.Serve()`. |
-| `cmd/serve.go` | `package cmd`: Orchestrates application startup: loads `config.Load()`, prints startup banner, and passes `cfg` to `rest.Start(cfg)`. |
-| `config/config.go` | `package config`: Pure standard-library configuration manager — reads `.env` via `bufio.Scanner`, sets `os.Setenv`, and populates `Config` struct (`Version`, `ServiceName`, `Port`) with fallback defaults. |
+| `cmd/serve.go` | `package cmd`: Composition root — loads `config.GetConfig()`, constructs domain handlers (`product.NewHandler()`, `user.NewHandler()`), injects `cfg` and handlers into `rest.NewServer(...)`, and calls `server.Start()`. |
+| `config/config.go` | `package config`: Pure standard-library configuration manager — reads `.env` via `bufio.Scanner`, populates `Config` (`Version`, `ServiceName`, `Port`, `JwtSecret`), and exposes `Load()` and thread-safe `GetConfig()`. |
 | `config/config_test.go` | `package config`: Unit test suite verifying `.env` parsing, comments, quotes, and fallback defaults. |
 | `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, and `PORT`. |
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
@@ -33,14 +33,17 @@
 | `utils/response_test.go` | `package utils`: Unit test suite verifying `SendData` and `SendError` headers, status codes, and JSON payload encoding. |
 | `utils/jwt.go` | `package utils`: Pure Go standard-library HS256 JWT generator (`GenerateJWT`) and verifier (`VerifyJWT`) using `crypto/hmac`, `crypto/sha256`, and `encoding/base64`. |
 | `utils/jwt_test.go` | `package utils`: Unit test suite verifying JWT generation, claim parsing, signature validation, expiration, and error handling. |
-| `rest/server.go` | `package rest`: Encapsulates REST server setup — accepts `cfg *config.Config`, initializes `mux` and `manager`, calls `RegisterRoutes(mux, manager, cfg)`, wraps with `manager.Wrap(mux)`, and starts `http.ListenAndServe`. |
-| `rest/routes.go` | `package rest`: Single source of truth for routing — defines `RegisterRoutes(mux, manager, cfg)` and maps URL paths/methods to handler functions. |
-| `rest/handlers/get_product.go` | `package handlers`: Exported query handlers `GetAllProducts` and `GetProductByID` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/create_product.go` | `package handlers`: Exported handler `CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/update_product.go` | `package handlers`: Exported handlers `UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/delete_product.go` | `package handlers`: Exported handler `DeleteProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/create_user.go` | `package handlers`: Exported handler `CreateUser` decoding JSON into `database.User` and invoking `newUser.Create()`. |
-| `rest/handlers/login.go` | `package handlers`: Exported handler `Login(cfg)` authenticating email/password, issuing a JWT token, and returning sanitized user data. |
+| `rest/server.go` | `package rest`: Defines `Server` struct (`cnf`, `productHandler`, `userHandler`), `NewServer(cnf, productHandler, userHandler)`, `(server *Server) Handler()`, and `(server *Server) Start()` to wire `mux`, global middleware, domain routes, and start the HTTP listener. |
+| `rest/handlers/product/handler.go` | `package product`: Defines `Handler` struct and `NewHandler()` constructor for product endpoints. |
+| `rest/handlers/product/routes.go` | `package product`: Defines `(h *Handler) RegisterRoutes(mux, manager)` mapping public product reads and JWT-protected mutations via `config.GetConfig()`. |
+| `rest/handlers/product/get_product.go` | `package product`: `(h *Handler) GetAllProducts` and `GetProductByID` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/product/create_product.go` | `package product`: `(h *Handler) CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/product/update_product.go` | `package product`: `(h *Handler) UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/product/delete_product.go` | `package product`: `(h *Handler) DeleteProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/user/handler.go` | `package user`: Defines `Handler` struct and `NewHandler()` constructor for user/auth endpoints. |
+| `rest/handlers/user/routes.go` | `package user`: Defines `(h *Handler) RegisterRoutes(mux, manager)` mapping `POST /users` and `POST /login`. |
+| `rest/handlers/user/create_user.go` | `package user`: `(h *Handler) CreateUser` decoding JSON into `database.User` and invoking `newUser.Create()`. |
+| `rest/handlers/user/login.go` | `package user`: `(h *Handler) Login` authenticating email/password, issuing a JWT via `config.GetConfig().JwtSecret`, and returning sanitized user data. |
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
 | `rest/middleware/manager.go` | `package middleware`: Exported `Manager` (`Use`, `Wrap`, `With`) and `Middleware` type to chain global and route-specific middlewares cleanly. |
@@ -295,13 +298,31 @@
   - Uses an unexported typed key (`type contextKey string`) to avoid key collisions in `context.WithValue(r.Context(), userClaimsKey, claims)`.
   - Downstream handlers can inspect the authenticated user via `middleware.GetUserFromContext(r.Context())`.
 
+### 18. Feature/Domain-Grouped Handler Subpackages (`Handler` Struct Pattern)
+- **Why Split `rest/handlers/` into `product/` and `user/`**:
+  - Prevents a single `handlers` package from growing cluttered as domains expand.
+  - Each domain package owns its `Handler` struct (`handler.go`), dependency injection (`NewHandler(cfg)`), route declarations (`routes.go`), and HTTP methods (`(h *Handler) ...`).
+- **Replacing Closures with Struct Methods**:
+  - Instead of returning closures like `Login(cfg) http.HandlerFunc`, dependencies (`cfg`) live on the `Handler` struct, so `Login` is simply a standard method `(h *Handler) Login(w, r)` reading `h.cfg.JwtSecret`.
+- **Self-Contained Domain Routing**:
+  - `rest/routes.go` stays thin: it instantiates `product.NewHandler(cfg)` and `user.NewHandler(cfg)` and calls `RegisterRoutes(mux, manager)` on each.
+
+### 19. Dependency Injection & `Server` Struct (`NewServer` + Receiver Methods)
+- **`Server` Struct & `NewServer` Constructor (`rest/server.go`)**:
+  - `type Server struct` holds `productHandler *product.Handler` and `userHandler *user.Handler`.
+  - `rest.NewServer(productHandler, userHandler)` injects handlers from the caller instead of instantiating them inside `rest`.
+- **Receiver Methods `(server *Server) Handler()` & `(server *Server) Start(cfg)`**:
+  - Converts `Start` into a method on `*Server` and registers routes directly via `server.productHandler.RegisterRoutes(mux, manager)` and `server.userHandler.RegisterRoutes(mux, manager)` inside `rest/server.go` (no separate `rest/routes.go` needed since each domain subpackage owns its own `routes.go`).
+  - `server.Handler()` returns the wrapped `http.Handler` so `main_test.go` shares the exact same routing and middleware setup.
+- **Composition Root (`cmd/serve.go`)**:
+  - `cmd.Serve()` acts as the single wiring point: loads config, constructs handlers, builds `server := rest.NewServer(...)`, and calls `server.Start(cfg)` — making future repository/database injection straightforward.
+
 ---
 
 ## 📡 Registered Endpoints
 
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/hello` | Public | Basic test endpoint returning `"Hello, World!"` |
 | `GET` | `/products` | Public | Returns all products as JSON array |
 | `GET` | `/products/{id}` | Public | Returns single product by integer ID (or 404) |
 | `POST` | `/products` | **JWT** | Creates a new product (validates name & positive price) |
@@ -517,3 +538,20 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Applied `AuthMiddleware` to mutating product routes (`POST /products`, `PUT /products/{id}`, `PATCH /products/{id}`, `DELETE /products/{id}`) in `rest/routes.go`, keeping read, registration, and login routes public.
   - Added unit tests in `rest/middleware/auth_test.go` (missing header, invalid format, invalid token, expired token, valid token + context claims) and integration tests in `main_test.go` (`TestProtectedProductRoutesRequireAuth`, `TestLoginThenAccessProtectedRoute`).
   - Verified all automated tests across `main`, `config`, `database`, `rest/middleware`, and `utils` pass uncached.
+- **Session 22**:
+  - Refactored flat `rest/handlers/` package into feature/domain-grouped subpackages: `rest/handlers/product/` (`package product`) and `rest/handlers/user/` (`package user`).
+  - Added `handler.go` (`Handler` struct + `NewHandler(cfg)`) and `routes.go` (`(h *Handler) RegisterRoutes(mux, manager)`) in both `product/` and `user/`.
+  - Converted all product and user handler functions into receiver methods on `*Handler`, replacing the `Login(cfg)` closure with `h.cfg.JwtSecret`.
+  - Updated `rest/routes.go` to instantiate `product.NewHandler(cfg)` and `user.NewHandler(cfg)` and delegate route registration, and removed the old flat `rest/handlers/*.go` files.
+  - Verified all automated tests across all packages pass uncached (`go test -v -count=1 ./...`).
+- **Session 23**:
+  - Refactored `rest/server.go` to introduce `type Server struct` (holding `productHandler *product.Handler` and `userHandler *user.Handler`), `NewServer(...)`, `(server *Server) Handler()`, and `(server *Server) Start(cfg *config.Config)`.
+  - Removed redundant `rest/routes.go` and registered `server.productHandler.RegisterRoutes(...)` and `server.userHandler.RegisterRoutes(...)` directly in `rest/server.go`.
+  - Updated `cmd/serve.go` to act as the composition root: creating `product.NewHandler(cfg)` and `user.NewHandler(cfg)`, injecting them into `rest.NewServer(...)`, and calling `server.Start(cfg)`.
+  - Updated `setupTestServer()` in `main_test.go` to construct `rest.NewServer(productHandler, userHandler)` and call `server.Handler()`, and verified all tests pass uncached (`go test -v -count=1 ./...`).
+- **Session 24**:
+  - Added thread-safe `config.GetConfig()` singleton accessor in `config/config.go` (backed by `sync.RWMutex` and cached in `Load()`) plus `TestGetConfig` in `config/config_test.go`.
+  - Simplified `product.NewHandler()` and `user.NewHandler()` to zero-argument constructors (`type Handler struct{}`).
+  - Updated `rest/handlers/product/routes.go` and `rest/handlers/user/login.go` to read configuration via `config.GetConfig()`.
+  - Updated `cmd/serve.go` (removed startup config banner, injected `cfg` into `rest.NewServer(cfg, productHandler, userHandler)`) and `main_test.go` so `product.NewHandler()`, `user.NewHandler()`, and `server.Start()` take no config arguments.
+  - Verified all automated tests across all packages pass uncached (`go test -v -count=1 ./...`).

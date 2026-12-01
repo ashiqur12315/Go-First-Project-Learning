@@ -1,4 +1,4 @@
-package handlers
+package product
 
 import (
 	"errors"
@@ -11,7 +11,7 @@ import (
 )
 
 // DeleteProduct removes a product by its ID from the database.
-func DeleteProduct(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {

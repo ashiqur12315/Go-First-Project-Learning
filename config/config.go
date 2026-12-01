@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"strings"
+	"sync"
 )
 
 // Config holds all application configuration values.
@@ -13,6 +14,11 @@ type Config struct {
 	Port        string
 	JwtSecret   string
 }
+
+var (
+	cfgMu         sync.RWMutex
+	currentConfig *Config
+)
 
 // LoadEnv reads a .env file and sets each key-value pair into the environment using os.Setenv.
 // It silently skips if the file does not exist (useful for production or Docker environments).
@@ -62,14 +68,32 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
-// Load loads the .env file (if present) and returns a populated Config struct with fallback defaults.
+// Load loads the .env file (if present), caches, and returns a populated Config struct with fallback defaults.
 func Load() *Config {
 	_ = LoadEnv(".env")
 
-	return &Config{
+	cfg := &Config{
 		Version:     getEnv("VERSION", "1.0.0"),
 		ServiceName: getEnv("SERVICE_NAME", "product-service"),
 		Port:        getEnv("PORT", "8080"),
 		JwtSecret:   getEnv("JWT_SECRET", "super-secret-jwt-key-for-learning"),
 	}
+
+	cfgMu.Lock()
+	currentConfig = cfg
+	cfgMu.Unlock()
+
+	return cfg
+}
+
+// GetConfig returns the cached Config, loading it first if not yet initialized.
+func GetConfig() *Config {
+	cfgMu.RLock()
+	cfg := currentConfig
+	cfgMu.RUnlock()
+
+	if cfg == nil {
+		return Load()
+	}
+	return cfg
 }

@@ -1,4 +1,4 @@
-package handlers
+package product
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateProduct handles full replacement of a product (PUT).
-func UpdateProduct(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
@@ -46,7 +46,7 @@ func UpdateProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 // PatchProduct handles partial updates to a product (PATCH).
-func PatchProduct(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) PatchProduct(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {

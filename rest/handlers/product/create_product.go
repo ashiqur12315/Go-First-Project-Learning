@@ -1,4 +1,4 @@
-package handlers
+package product
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 )
 
 // CreateProduct decodes the JSON payload, validates it, and inserts it into the database.
-func CreateProduct(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	var input models.Product
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		utils.SendError(w, http.StatusBadRequest, "Invalid JSON payload")

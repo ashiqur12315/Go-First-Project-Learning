@@ -1,4 +1,4 @@
-package handlers
+package product
 
 import (
 	"errors"
@@ -10,13 +10,13 @@ import (
 )
 
 // GetAllProducts fetches all products from the database.
-func GetAllProducts(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetAllProducts(w http.ResponseWriter, r *http.Request) {
 	products := database.GetAllProducts()
 	utils.SendData(w, http.StatusOK, products)
 }
 
 // GetProductByID retrieves a single product by its ID from the database.
-func GetProductByID(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetProductByID(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {

@@ -12,23 +12,21 @@ import (
 	"go-first-project/database"
 	"go-first-project/models"
 	"go-first-project/rest"
+	"go-first-project/rest/handlers/product"
+	"go-first-project/rest/handlers/user"
 	"go-first-project/rest/middleware"
 	"go-first-project/utils"
 )
 
 func setupTestServer() http.Handler {
 	database.Reset()
-	mux := http.NewServeMux()
-	manager := middleware.NewManager()
-	manager.Use(
-		middleware.LoggerMiddleware,
-		middleware.CorsMiddleware,
-	)
-
 	cfg := config.Load()
-	rest.RegisterRoutes(mux, manager, cfg)
 
-	return manager.Wrap(mux)
+	productHandler := product.NewHandler()
+	userHandler := user.NewHandler()
+
+	server := rest.NewServer(cfg, productHandler, userHandler)
+	return server.Handler()
 }
 
 func generateTestToken(t *testing.T) string {

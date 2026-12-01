@@ -71,3 +71,16 @@ func TestGetEnvFallback(t *testing.T) {
 		t.Errorf("expected %q, got %q", fallback, val)
 	}
 }
+
+func TestGetConfig(t *testing.T) {
+	loaded := Load()
+	got := GetConfig()
+
+	if got == nil {
+		t.Fatal("expected GetConfig to return non-nil config")
+	}
+
+	if got != loaded {
+		t.Errorf("expected GetConfig to return cached config pointer %p, got %p", loaded, got)
+	}
+}
