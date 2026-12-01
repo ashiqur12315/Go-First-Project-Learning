@@ -1,9 +1,15 @@
 package product
 
-// Handler holds dependencies for product HTTP handlers.
-type Handler struct{}
+import "go-first-project/rest/middleware"
 
-// NewHandler creates a new product Handler instance.
-func NewHandler() *Handler {
-	return &Handler{}
+// Handler holds dependencies for product HTTP handlers.
+type Handler struct {
+	middlewares *middleware.Middlewares
+}
+
+// NewHandler creates a new product Handler instance with injected middlewares.
+func NewHandler(middlewares *middleware.Middlewares) *Handler {
+	return &Handler{
+		middlewares: middlewares,
+	}
 }

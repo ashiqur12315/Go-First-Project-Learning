@@ -20,22 +20,18 @@
 | File / Package | Purpose |
 | :--- | :--- |
 | `main.go` | Ultra-clean entry point (`package main`): 5 lines of code that simply calls `cmd.Serve()`. |
-| `cmd/serve.go` | `package cmd`: Composition root — loads `config.GetConfig()`, constructs domain handlers (`product.NewHandler()`, `user.NewHandler()`), injects `cfg` and handlers into `rest.NewServer(...)`, and calls `server.Start()`. |
-| `config/config.go` | `package config`: Pure standard-library configuration manager — reads `.env` via `bufio.Scanner`, populates `Config` (`Version`, `ServiceName`, `Port`, `JwtSecret`), and exposes `Load()` and thread-safe `GetConfig()`. |
-| `config/config_test.go` | `package config`: Unit test suite verifying `.env` parsing, comments, quotes, and fallback defaults. |
+| `cmd/serve.go` | `package cmd`: Composition root — gets singleton `cnf := config.GetConfig()`, initializes `middlewares := middleware.NewMiddlewares(cnf)`, constructs `product.NewHandler(middlewares)` and `user.NewHandler()`, injects them with `cnf` into `rest.NewServer(...)`, and calls `server.Start()`. |
+| `config/config.go` | `package config`: Pure standard-library configuration manager — unexported `loadConfig()` parses `.env` once; exported `GetConfig()` checks `if configurations == nil` (thread-safe via `sync.Mutex`) and returns the cached `*Config`. |
 | `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, and `PORT`. |
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
 | `models/auth.go` | `package models`: Domain entities and DTOs for authentication (`LoginInput`, `UserResponse`, `LoginResponse`). |
 | `database/database.go` | `package database`: Dedicated data layer with in-memory thread-safe repository CRUD functions (`GetAllProducts`, `GetProductByID`, `CreateProduct`, `UpdateProduct`, `PatchProduct`, `DeleteProduct`, and `Reset`). |
 | `database/users.go` | `package database`: Defines `User` struct, thread-safe in-memory `users` slice, `(u User) Create()` receiver function, `GetUserByEmail`, and `ResetUsers`. |
-| `database/database_test.go` | `package database`: Complete unit test suite verifying CRUD operations, user lookup by email, sentinel errors, and test isolation. |
 | `utils/response.go` | `package utils`: Reusable cross-package response utility functions (`SendData` for successful JSON responses, `SendError` for standard error JSON `{"message": "..."}`). |
-| `utils/response_test.go` | `package utils`: Unit test suite verifying `SendData` and `SendError` headers, status codes, and JSON payload encoding. |
 | `utils/jwt.go` | `package utils`: Pure Go standard-library HS256 JWT generator (`GenerateJWT`) and verifier (`VerifyJWT`) using `crypto/hmac`, `crypto/sha256`, and `encoding/base64`. |
-| `utils/jwt_test.go` | `package utils`: Unit test suite verifying JWT generation, claim parsing, signature validation, expiration, and error handling. |
 | `rest/server.go` | `package rest`: Defines `Server` struct (`cnf`, `productHandler`, `userHandler`), `NewServer(cnf, productHandler, userHandler)`, `(server *Server) Handler()`, and `(server *Server) Start()` to wire `mux`, global middleware, domain routes, and start the HTTP listener. |
-| `rest/handlers/product/handler.go` | `package product`: Defines `Handler` struct and `NewHandler()` constructor for product endpoints. |
-| `rest/handlers/product/routes.go` | `package product`: Defines `(h *Handler) RegisterRoutes(mux, manager)` mapping public product reads and JWT-protected mutations via `config.GetConfig()`. |
+| `rest/handlers/product/handler.go` | `package product`: Defines `Handler` struct holding `middlewares *middleware.Middlewares` and `NewHandler(middlewares)` constructor. |
+| `rest/handlers/product/routes.go` | `package product`: Defines `(h *Handler) RegisterRoutes(mux, manager)` mapping public product reads and JWT-protected mutations via `h.middlewares.AuthMiddleware`. |
 | `rest/handlers/product/get_product.go` | `package product`: `(h *Handler) GetAllProducts` and `GetProductByID` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/product/create_product.go` | `package product`: `(h *Handler) CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
 | `rest/handlers/product/update_product.go` | `package product`: `(h *Handler) UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
@@ -47,9 +43,8 @@
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
 | `rest/middleware/manager.go` | `package middleware`: Exported `Manager` (`Use`, `Wrap`, `With`) and `Middleware` type to chain global and route-specific middlewares cleanly. |
-| `rest/middleware/auth.go` | `package middleware`: Exported `AuthMiddleware(cfg)` validating `Bearer <token>` JWTs and `GetUserFromContext(ctx)` extracting `JWTClaims`. |
-| `rest/middleware/auth_test.go` | `package middleware`: Unit test suite covering missing headers, invalid format, invalid/expired tokens, and context claim extraction. |
-| `main_test.go` | Integration and unit tests covering all handlers and middleware via `rest.RegisterRoutes`. |
+| `rest/middleware/middlewares.go` | `package middleware`: Defines `Middlewares` struct holding `cnf *config.Config` and `NewMiddlewares(cnf)` constructor. |
+| `rest/middleware/auth.go` | `package middleware`: `(m *Middlewares) AuthMiddleware` validating `Bearer <token>` JWTs using `m.cnf.JwtSecret`, and `GetUserFromContext(ctx)` extracting `JWTClaims`. |
 | `go.mod` | Go module definition (`module go-first-project`). |
 | `LEARNING_JOURNEY.md` | Persistent learning log and context tracker for the developer and AI agents. |
 
@@ -317,6 +312,14 @@
 - **Composition Root (`cmd/serve.go`)**:
   - `cmd.Serve()` acts as the single wiring point: loads config, constructs handlers, builds `server := rest.NewServer(...)`, and calls `server.Start(cfg)` — making future repository/database injection straightforward.
 
+### 20. Singleton `GetConfig()` & `Middlewares` Dependency Injection
+- **Lazy Singleton Config (`config/config.go`)**:
+  - `loadConfig()` is unexported so callers cannot accidentally re-parse `.env` repeatedly.
+  - `GetConfig()` checks `if configurations == nil` (protected by `sync.Mutex`), loading `.env` only on the first call and returning the cached `*Config` on subsequent calls.
+- **`Middlewares` Struct (`rest/middleware/middlewares.go` & `auth.go`)**:
+  - `middleware.NewMiddlewares(cnf)` encapsulates shared dependencies (`cnf *config.Config`).
+  - `(m *Middlewares) AuthMiddleware(next http.Handler) http.Handler` matches `middleware.Middleware`, allowing `product.NewHandler(middlewares)` to protect routes via `h.middlewares.AuthMiddleware`.
+
 ---
 
 ## 📡 Registered Endpoints
@@ -555,3 +558,13 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Updated `rest/handlers/product/routes.go` and `rest/handlers/user/login.go` to read configuration via `config.GetConfig()`.
   - Updated `cmd/serve.go` (removed startup config banner, injected `cfg` into `rest.NewServer(cfg, productHandler, userHandler)`) and `main_test.go` so `product.NewHandler()`, `user.NewHandler()`, and `server.Start()` take no config arguments.
   - Verified all automated tests across all packages pass uncached (`go test -v -count=1 ./...`).
+- **Session 25**:
+  - Refactored `config/config.go` to match the lazy singleton pattern: unexported `loadConfig()` + thread-safe `GetConfig()` checking `if configurations == nil` under `sync.Mutex`.
+  - Updated `config/config_test.go` to verify `GetConfig()` caches and returns the same pointer across repeated calls.
+  - Added `rest/middleware/middlewares.go` (`type Middlewares struct`, `NewMiddlewares(cnf)`) and converted `AuthMiddleware` in `rest/middleware/auth.go` into receiver method `(m *Middlewares) AuthMiddleware`.
+  - Updated `rest/handlers/product/handler.go` and `routes.go` to inject `middlewares *middleware.Middlewares` and attach `h.middlewares.AuthMiddleware`.
+  - Updated `cmd/serve.go`, `rest/middleware/auth_test.go`, and `main_test.go` to wire `NewMiddlewares(cnf)` and use `config.GetConfig()`.
+  - Verified all automated tests across all packages pass uncached (`go test -v -count=1 ./...`).
+- **Session 26**:
+  - Removed all `*_test.go` files (`main_test.go`, `config/config_test.go`, `database/database_test.go`, `rest/middleware/auth_test.go`, `utils/jwt_test.go`, `utils/response_test.go`) per user preference to keep the learning project focused on core source files.
+  - Verified project compiles and passes static checks (`go build ./...` and `go vet ./...`).

@@ -5,16 +5,23 @@ import (
 	"go-first-project/rest"
 	"go-first-project/rest/handlers/product"
 	"go-first-project/rest/handlers/user"
+	"go-first-project/rest/middleware"
 )
 
 // Serve loads configuration, wires dependencies, and starts the REST server.
 // Exported (Capital 'S') so it can be called from main.go.
 func Serve() {
-	cfg := config.GetConfig()
+	cnf := config.GetConfig()
 
-	productHandler := product.NewHandler()
+	middlewares := middleware.NewMiddlewares(cnf)
+
+	productHandler := product.NewHandler(middlewares)
 	userHandler := user.NewHandler()
 
-	server := rest.NewServer(cfg, productHandler, userHandler)
+	server := rest.NewServer(
+		cnf,
+		productHandler,
+		userHandler,
+	)
 	server.Start()
 }

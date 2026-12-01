@@ -16,8 +16,8 @@ type Config struct {
 }
 
 var (
-	cfgMu         sync.RWMutex
-	currentConfig *Config
+	cfgMu          sync.Mutex
+	configurations *Config
 )
 
 // LoadEnv reads a .env file and sets each key-value pair into the environment using os.Setenv.
@@ -68,32 +68,27 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
-// Load loads the .env file (if present), caches, and returns a populated Config struct with fallback defaults.
-func Load() *Config {
+// loadConfig reads .env and populates the singleton configurations struct.
+func loadConfig() {
 	_ = LoadEnv(".env")
 
-	cfg := &Config{
+	configurations = &Config{
 		Version:     getEnv("VERSION", "1.0.0"),
 		ServiceName: getEnv("SERVICE_NAME", "product-service"),
 		Port:        getEnv("PORT", "8080"),
 		JwtSecret:   getEnv("JWT_SECRET", "super-secret-jwt-key-for-learning"),
 	}
-
-	cfgMu.Lock()
-	currentConfig = cfg
-	cfgMu.Unlock()
-
-	return cfg
 }
 
-// GetConfig returns the cached Config, loading it first if not yet initialized.
+// GetConfig returns the singleton Config, loading it only on the first call.
 func GetConfig() *Config {
-	cfgMu.RLock()
-	cfg := currentConfig
-	cfgMu.RUnlock()
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
 
-	if cfg == nil {
-		return Load()
+	if configurations == nil {
+		// first time
+		loadConfig()
 	}
-	return cfg
+
+	return configurations
 }
