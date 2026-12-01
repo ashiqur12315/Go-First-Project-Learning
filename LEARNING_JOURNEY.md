@@ -43,7 +43,9 @@
 | `rest/handlers/login.go` | `package handlers`: Exported handler `Login(cfg)` authenticating email/password, issuing a JWT token, and returning sanitized user data. |
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
-| `rest/middleware/manager.go` | `package middleware`: Exported `Manager` and `Middleware` type to chain middlewares cleanly without nesting. |
+| `rest/middleware/manager.go` | `package middleware`: Exported `Manager` (`Use`, `Wrap`, `With`) and `Middleware` type to chain global and route-specific middlewares cleanly. |
+| `rest/middleware/auth.go` | `package middleware`: Exported `AuthMiddleware(cfg)` validating `Bearer <token>` JWTs and `GetUserFromContext(ctx)` extracting `JWTClaims`. |
+| `rest/middleware/auth_test.go` | `package middleware`: Unit test suite covering missing headers, invalid format, invalid/expired tokens, and context claim extraction. |
 | `main_test.go` | Integration and unit tests covering all handlers and middleware via `rest.RegisterRoutes`. |
 | `go.mod` | Go module definition (`module go-first-project`). |
 | `LEARNING_JOURNEY.md` | Persistent learning log and context tracker for the developer and AI agents. |
@@ -281,21 +283,33 @@
 - **Decoupled Handlers with Closures**:
   - `handlers.Login(cfg *config.Config) http.HandlerFunc` captures configuration (`cfg.JwtSecret`) via closure while preserving standard `http.HandlerFunc` signatures.
 
+### 17. Route-Specific Auth Middleware & Request Context
+- **Global vs. Route-Specific Middleware**:
+  - `LoggerMiddleware` and `CorsMiddleware` run globally on all requests via `manager.Use(...)` + `manager.Wrap(mux)`.
+  - `AuthMiddleware(cfg)` must protect only restricted routes (e.g. `POST/PUT/PATCH/DELETE /products`) while leaving `GET /products`, `POST /users`, and `POST /login` public.
+  - Added `manager.With(handler, middlewares...)` in `rest/middleware/manager.go` (sharing `wrapChain`) so route definitions in `rest/routes.go` remain readable.
+- **Bearer Token Extraction & Validation**:
+  - Reads `Authorization: Bearer <token>`, verifies format case-insensitively (`strings.EqualFold(parts[0], "Bearer")`), and validates signature and expiration via `utils.VerifyJWT(token, cfg.JwtSecret)`.
+  - Returns `401 Unauthorized` immediately on missing/invalid/expired tokens without calling `next.ServeHTTP`.
+- **Passing User Claims via `context.Context`**:
+  - Uses an unexported typed key (`type contextKey string`) to avoid key collisions in `context.WithValue(r.Context(), userClaimsKey, claims)`.
+  - Downstream handlers can inspect the authenticated user via `middleware.GetUserFromContext(r.Context())`.
+
 ---
 
 ## 📡 Registered Endpoints
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/hello` | Basic test endpoint returning `"Hello, World!"` |
-| `GET` | `/products` | Returns all products as JSON array |
-| `GET` | `/products/{id}` | Returns single product by integer ID (or 404) |
-| `POST` | `/products` | Creates a new product (validates name & positive price) |
-| `PUT` | `/products/{id}` | Replaces all fields of an existing product |
-| `PATCH` | `/products/{id}` | Updates only provided fields (price, stock, etc.) |
-| `DELETE` | `/products/{id}` | Deletes product by ID |
-| `POST` | `/users` | Creates a new user via `(u User) Create()` |
-| `POST` | `/login` | Authenticates user credentials, returns signed JWT & sanitized user profile |
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/hello` | Public | Basic test endpoint returning `"Hello, World!"` |
+| `GET` | `/products` | Public | Returns all products as JSON array |
+| `GET` | `/products/{id}` | Public | Returns single product by integer ID (or 404) |
+| `POST` | `/products` | **JWT** | Creates a new product (validates name & positive price) |
+| `PUT` | `/products/{id}` | **JWT** | Replaces all fields of an existing product |
+| `PATCH` | `/products/{id}` | **JWT** | Updates only provided fields (price, stock, etc.) |
+| `DELETE` | `/products/{id}` | **JWT** | Deletes product by ID |
+| `POST` | `/users` | Public | Creates a new user via `(u User) Create()` |
+| `POST` | `/login` | Public | Authenticates user credentials, returns signed JWT & sanitized user profile |
 
 ---
 
@@ -377,8 +391,8 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
    - Replace in-memory slice with SQLite or PostgreSQL using Go's standard `database/sql` driver (or GORM / sqlc / pgx).
 2. **Structured Request Validation**:
    - Validating incoming payloads (e.g., checking minimum name length, positive price, valid email/data formats) and returning standardized error JSON structures.
-3. **Authentication & Authorization**:
-   - Writing an Auth Middleware to inspect `Authorization: Bearer <token>` headers using JWT.
+3. **Password Hashing & Role-Based Authorization**:
+   - Hashing user passwords with `bcrypt` and enforcing `IsShopOwner` checks inside handlers using `middleware.GetUserFromContext(r.Context())`.
 4. **Graceful Shutdown**:
    - Listening for OS interrupt signals (`os.Interrupt`, `syscall.SIGTERM`) to cleanly close server listeners and database connections using `server.Shutdown(ctx)`.
 5. **Dockerizing the Application**:
@@ -497,3 +511,9 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Updated `rest/routes.go` and `rest/server.go` to accept `cfg` and register `POST /login`.
   - Added comprehensive integration tests in `main_test.go` (`TestLoginSuccess`, `TestLoginInvalidPassword`, `TestLoginUserNotFound`, `TestLoginMissingFields`).
   - Verified all 30 automated tests across `main`, `config`, `database`, and `utils` pass with 100% success.
+- **Session 21**:
+  - Added `With(handler, middlewares...)` on `middleware.Manager` in `rest/middleware/manager.go` (reusing shared `wrapChain`) for clean route-level middleware application.
+  - Implemented `AuthMiddleware(cfg)` and `GetUserFromContext(ctx)` in `rest/middleware/auth.go` to validate `Authorization: Bearer <token>` JWTs and attach `JWTClaims` to `r.Context()` using a typed context key.
+  - Applied `AuthMiddleware` to mutating product routes (`POST /products`, `PUT /products/{id}`, `PATCH /products/{id}`, `DELETE /products/{id}`) in `rest/routes.go`, keeping read, registration, and login routes public.
+  - Added unit tests in `rest/middleware/auth_test.go` (missing header, invalid format, invalid token, expired token, valid token + context claims) and integration tests in `main_test.go` (`TestProtectedProductRoutesRequireAuth`, `TestLoginThenAccessProtectedRoute`).
+  - Verified all automated tests across `main`, `config`, `database`, `rest/middleware`, and `utils` pass uncached.

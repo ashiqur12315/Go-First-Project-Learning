@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"go-first-project/config"
 	"go-first-project/database"
@@ -28,6 +29,16 @@ func setupTestServer() http.Handler {
 	rest.RegisterRoutes(mux, manager, cfg)
 
 	return manager.Wrap(mux)
+}
+
+func generateTestToken(t *testing.T) string {
+	t.Helper()
+	cfg := config.Load()
+	token, err := utils.GenerateJWT(1, "test@example.com", true, cfg.JwtSecret, 1*time.Hour)
+	if err != nil {
+		t.Fatalf("failed to generate test token: %v", err)
+	}
+	return token
 }
 
 func TestGetAllProducts(t *testing.T) {
@@ -74,9 +85,11 @@ func TestGetProductByID(t *testing.T) {
 
 func TestCreateProduct(t *testing.T) {
 	server := setupTestServer()
+	token := generateTestToken(t)
 	body := `{"name": "Gaming Headset", "description": "7.1 surround sound", "price": 49.99, "stock": 20}`
 	req := httptest.NewRequest("POST", "/products", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
 	rr := httptest.NewRecorder()
 
 	server.ServeHTTP(rr, req)
@@ -97,9 +110,11 @@ func TestCreateProduct(t *testing.T) {
 
 func TestUpdateProduct(t *testing.T) {
 	server := setupTestServer()
+	token := generateTestToken(t)
 	body := `{"name": "Updated Keyboard", "description": "New description", "price": 99.99, "stock": 30}`
 	req := httptest.NewRequest("PUT", "/products/1", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
 	rr := httptest.NewRecorder()
 
 	server.ServeHTTP(rr, req)
@@ -120,10 +135,12 @@ func TestUpdateProduct(t *testing.T) {
 
 func TestPatchProduct(t *testing.T) {
 	server := setupTestServer()
+	token := generateTestToken(t)
 	// Only update price
 	body := `{"price": 109.99}`
 	req := httptest.NewRequest("PATCH", "/products/1", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
 	rr := httptest.NewRecorder()
 
 	server.ServeHTTP(rr, req)
@@ -144,7 +161,9 @@ func TestPatchProduct(t *testing.T) {
 
 func TestDeleteProduct(t *testing.T) {
 	server := setupTestServer()
+	token := generateTestToken(t)
 	req := httptest.NewRequest("DELETE", "/products/2", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
 	rr := httptest.NewRecorder()
 
 	server.ServeHTTP(rr, req)
@@ -379,5 +398,76 @@ func TestLoginMissingFields(t *testing.T) {
 
 	if loginRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status 400 for missing password, got %d", loginRec.Code)
+	}
+}
+
+func TestProtectedProductRoutesRequireAuth(t *testing.T) {
+	server := setupTestServer()
+
+	cases := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/products", `{"name":"Item","price":10}`},
+		{http.MethodPut, "/products/1", `{"name":"Item","price":10}`},
+		{http.MethodPatch, "/products/1", `{"price":10}`},
+		{http.MethodDelete, "/products/1", ``},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path+" without token", func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rr := httptest.NewRecorder()
+			server.ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusUnauthorized {
+				t.Fatalf("expected status 401, got %d", rr.Code)
+			}
+		})
+	}
+}
+
+func TestLoginThenAccessProtectedRoute(t *testing.T) {
+	server := setupTestServer()
+
+	// 1. Register user
+	userBody := `{"first_name": "Shop", "last_name": "Owner", "email": "owner@example.com", "password": "secret", "is_shop_owner": true}`
+	createUserReq := httptest.NewRequest(http.MethodPost, "/users", bytes.NewBufferString(userBody))
+	createUserReq.Header.Set("Content-Type", "application/json")
+	createUserRec := httptest.NewRecorder()
+	server.ServeHTTP(createUserRec, createUserReq)
+
+	if createUserRec.Code != http.StatusCreated {
+		t.Fatalf("failed to create user: status %d", createUserRec.Code)
+	}
+
+	// 2. Login to obtain JWT
+	loginBody := `{"email": "owner@example.com", "password": "secret"}`
+	loginReq := httptest.NewRequest(http.MethodPost, "/login", bytes.NewBufferString(loginBody))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, loginReq)
+
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("failed to login: status %d", loginRec.Code)
+	}
+
+	var loginRes models.LoginResponse
+	if err := json.Unmarshal(loginRec.Body.Bytes(), &loginRes); err != nil {
+		t.Fatalf("failed to decode login response: %v", err)
+	}
+
+	// 3. Create product using Bearer token
+	prodBody := `{"name": "Protected Item", "description": "Created with JWT", "price": 25.50, "stock": 10}`
+	prodReq := httptest.NewRequest(http.MethodPost, "/products", bytes.NewBufferString(prodBody))
+	prodReq.Header.Set("Content-Type", "application/json")
+	prodReq.Header.Set("Authorization", "Bearer "+loginRes.Token)
+	prodRec := httptest.NewRecorder()
+	server.ServeHTTP(prodRec, prodReq)
+
+	if prodRec.Code != http.StatusCreated {
+		t.Fatalf("expected status 201 with valid JWT, got %d: %s", prodRec.Code, prodRec.Body.String())
 	}
 }

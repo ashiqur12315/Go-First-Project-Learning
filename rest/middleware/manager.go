@@ -24,12 +24,21 @@ func (m *Manager) Use(middlewares ...Middleware) {
 	m.middlewares = append(m.middlewares, middlewares...)
 }
 
-// Wrap applies all registered middlewares to the provided handler.
+// Wrap applies all registered global middlewares to the provided handler.
 // It iterates in reverse so that the first middleware registered
 // becomes the outermost wrapper and executes first on incoming requests.
 func (m *Manager) Wrap(handler http.Handler) http.Handler {
-	for i := len(m.middlewares) - 1; i >= 0; i-- {
-		handler = m.middlewares[i](handler)
+	return wrapChain(handler, m.middlewares)
+}
+
+// With applies route-specific middlewares to a single handler in the order provided.
+func (m *Manager) With(handler http.Handler, middlewares ...Middleware) http.Handler {
+	return wrapChain(handler, middlewares)
+}
+
+func wrapChain(handler http.Handler, middlewares []Middleware) http.Handler {
+	for i := len(middlewares) - 1; i >= 0; i-- {
+		handler = middlewares[i](handler)
 	}
 	return handler
 }
