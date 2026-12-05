@@ -4,12 +4,12 @@ import "go-first-project/rest/middleware"
 
 // Handler holds dependencies for product HTTP handlers.
 type Handler struct {
-	middlewares *middleware.Middlewares
+	auth *middleware.Auth
 }
 
-// NewHandler creates a new product Handler instance with injected middlewares.
-func NewHandler(middlewares *middleware.Middlewares) *Handler {
+// NewHandler creates a new product Handler instance with injected auth middleware.
+func NewHandler(auth *middleware.Auth) *Handler {
 	return &Handler{
-		middlewares: middlewares,
+		auth: auth,
 	}
 }

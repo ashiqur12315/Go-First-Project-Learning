@@ -13,8 +13,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, manager *middleware.Manager
 	mux.Handle("GET /products/{id}", http.HandlerFunc(h.GetProductByID))
 
 	// Protected Product REST API endpoints (require valid JWT)
-	mux.Handle("POST /products", manager.With(http.HandlerFunc(h.CreateProduct), h.middlewares.AuthMiddleware))
-	mux.Handle("PUT /products/{id}", manager.With(http.HandlerFunc(h.UpdateProduct), h.middlewares.AuthMiddleware))
-	mux.Handle("PATCH /products/{id}", manager.With(http.HandlerFunc(h.PatchProduct), h.middlewares.AuthMiddleware))
-	mux.Handle("DELETE /products/{id}", manager.With(http.HandlerFunc(h.DeleteProduct), h.middlewares.AuthMiddleware))
+	mux.Handle("POST /products", manager.With(http.HandlerFunc(h.CreateProduct), h.auth.Authenticate))
+	mux.Handle("PUT /products/{id}", manager.With(http.HandlerFunc(h.UpdateProduct), h.auth.Authenticate))
+	mux.Handle("PATCH /products/{id}", manager.With(http.HandlerFunc(h.PatchProduct), h.auth.Authenticate))
+	mux.Handle("DELETE /products/{id}", manager.With(http.HandlerFunc(h.DeleteProduct), h.auth.Authenticate))
 }

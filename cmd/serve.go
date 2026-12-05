@@ -13,9 +13,9 @@ import (
 func Serve() {
 	cnf := config.GetConfig()
 
-	middlewares := middleware.NewMiddlewares(cnf)
+	auth := middleware.NewAuth(cnf)
 
-	productHandler := product.NewHandler(middlewares)
+	productHandler := product.NewHandler(auth)
 	userHandler := user.NewHandler()
 
 	server := rest.NewServer(

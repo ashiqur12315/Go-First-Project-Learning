@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"go-first-project/config"
 	"go-first-project/utils"
 )
 
@@ -13,10 +14,22 @@ type contextKey string
 
 const userClaimsKey contextKey = "user_claims"
 
-// AuthMiddleware verifies the Bearer JWT token in the Authorization header.
+// Auth holds configuration needed for JWT authentication middleware.
+type Auth struct {
+	cnf *config.Config
+}
+
+// NewAuth constructs an Auth middleware instance with the given configuration.
+func NewAuth(cnf *config.Config) *Auth {
+	return &Auth{
+		cnf: cnf,
+	}
+}
+
+// Authenticate verifies the Bearer JWT token in the Authorization header.
 // On success, it attaches the decoded JWTClaims to the request context and
 // forwards the request to the next handler.
-func (m *Middlewares) AuthMiddleware(next http.Handler) http.Handler {
+func (a *Auth) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
@@ -31,7 +44,7 @@ func (m *Middlewares) AuthMiddleware(next http.Handler) http.Handler {
 		}
 
 		tokenString := strings.TrimSpace(parts[1])
-		claims, err := utils.VerifyJWT(tokenString, m.cnf.JwtSecret)
+		claims, err := utils.VerifyJWT(tokenString, a.cnf.JwtSecret)
 		if err != nil {
 			if errors.Is(err, utils.ErrTokenExpired) {
 				utils.SendError(w, http.StatusUnauthorized, "Token has expired")
