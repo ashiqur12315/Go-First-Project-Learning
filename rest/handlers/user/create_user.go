@@ -2,25 +2,25 @@ package user
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 
-	"go-first-project/database"
+	"go-first-project/models"
 	"go-first-project/utils"
 )
 
 // CreateUser handles creating a new user.
 func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
-	var newUser database.User
-	decoder := json.NewDecoder(r.Body)
-	err := decoder.Decode(&newUser)
-	if err != nil {
-		fmt.Println(err)
-		http.Error(w, "Invalid Request Data ", http.StatusBadRequest)
+	var newUser models.User
+	if err := json.NewDecoder(r.Body).Decode(&newUser); err != nil {
+		utils.SendError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
 
-	createdUser := newUser.Create()
+	createdUser, err := h.userRepo.Create(newUser)
+	if err != nil {
+		utils.SendError(w, http.StatusInternalServerError, "Failed to create user")
+		return
+	}
 
 	utils.SendData(w, http.StatusCreated, createdUser)
 }

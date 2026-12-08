@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"go-first-project/config"
+	"go-first-project/repo"
 	"go-first-project/rest"
 	"go-first-project/rest/handlers/product"
 	"go-first-project/rest/handlers/user"
@@ -13,10 +14,13 @@ import (
 func Serve() {
 	cnf := config.GetConfig()
 
+	productRepo := repo.NewProductRepo()
+	userRepo := repo.NewUserRepo()
+
 	auth := middleware.NewAuth(cnf)
 
-	productHandler := product.NewHandler(auth)
-	userHandler := user.NewHandler()
+	productHandler := product.NewHandler(auth, productRepo)
+	userHandler := user.NewHandler(userRepo)
 
 	server := rest.NewServer(
 		cnf,

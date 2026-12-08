@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"go-first-project/database"
 	"go-first-project/models"
+	"go-first-project/repo"
 	"go-first-project/utils"
 )
 
@@ -32,9 +32,9 @@ func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := database.UpdateProduct(id, input)
+	updated, err := h.productRepo.Update(id, input)
 	if err != nil {
-		if errors.Is(err, database.ErrNotFound) {
+		if errors.Is(err, repo.ErrProductNotFound) {
 			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}
@@ -70,9 +70,9 @@ func (h *Handler) PatchProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	patched, err := database.PatchProduct(id, input)
+	patched, err := h.productRepo.Patch(id, input)
 	if err != nil {
-		if errors.Is(err, database.ErrNotFound) {
+		if errors.Is(err, repo.ErrProductNotFound) {
 			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}

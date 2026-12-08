@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"strconv"
 
-	"go-first-project/database"
+	"go-first-project/repo"
 	"go-first-project/utils"
 )
 
-// DeleteProduct removes a product by its ID from the database.
+// DeleteProduct removes a product by its ID from the repository.
 func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
@@ -19,9 +19,9 @@ func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = database.DeleteProduct(id)
+	err = h.productRepo.Delete(id)
 	if err != nil {
-		if errors.Is(err, database.ErrNotFound) {
+		if errors.Is(err, repo.ErrProductNotFound) {
 			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}

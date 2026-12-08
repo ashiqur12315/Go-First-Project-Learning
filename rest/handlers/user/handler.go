@@ -1,9 +1,15 @@
 package user
 
-// Handler holds dependencies for user HTTP handlers.
-type Handler struct{}
+import "go-first-project/repo"
 
-// NewHandler creates a new user Handler instance.
-func NewHandler() *Handler {
-	return &Handler{}
+// Handler holds dependencies for user HTTP handlers.
+type Handler struct {
+	userRepo repo.UserRepo
+}
+
+// NewHandler creates a new user Handler instance with injected repository.
+func NewHandler(userRepo repo.UserRepo) *Handler {
+	return &Handler{
+		userRepo: userRepo,
+	}
 }

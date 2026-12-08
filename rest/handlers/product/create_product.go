@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"go-first-project/database"
 	"go-first-project/models"
 	"go-first-project/utils"
 )
 
-// CreateProduct decodes the JSON payload, validates it, and inserts it into the database.
+// CreateProduct decodes the JSON payload, validates it, and inserts it via the repository.
 func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	var input models.Product
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -27,6 +26,10 @@ func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created := database.CreateProduct(input)
+	created, err := h.productRepo.Create(input)
+	if err != nil {
+		utils.SendError(w, http.StatusInternalServerError, "Failed to create product")
+		return
+	}
 	utils.SendData(w, http.StatusCreated, created)
 }

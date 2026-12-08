@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"go-first-project/config"
-	"go-first-project/database"
 	"go-first-project/models"
 	"go-first-project/utils"
 )
@@ -29,7 +28,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, err := database.GetUserByEmail(input.Email)
+	u, err := h.userRepo.Find(input.Email)
 	if err != nil || u.Password != input.Password {
 		utils.SendError(w, http.StatusUnauthorized, "Invalid email or password")
 		return

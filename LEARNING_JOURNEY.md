@@ -20,26 +20,27 @@
 | File / Package | Purpose |
 | :--- | :--- |
 | `main.go` | Ultra-clean entry point (`package main`): 5 lines of code that simply calls `cmd.Serve()`. |
-| `cmd/serve.go` | `package cmd`: Composition root — gets singleton `cnf := config.GetConfig()`, initializes `auth := middleware.NewAuth(cnf)`, constructs `product.NewHandler(auth)` and `user.NewHandler()`, injects them with `cnf` into `rest.NewServer(...)`, and calls `server.Start()`. |
+| `cmd/serve.go` | `package cmd`: Composition root — gets singleton `cnf := config.GetConfig()`, initializes `repo.NewProductRepo()`, `repo.NewUserRepo()`, and `middleware.NewAuth(cnf)`, wires `product.NewHandler(auth, productRepo)` and `user.NewHandler(userRepo)`, injects them into `rest.NewServer(...)`, and calls `server.Start()`. |
 | `config/config.go` | `package config`: Pure standard-library configuration manager — unexported `loadConfig()` parses `.env` once; exported `GetConfig()` checks `if configurations == nil` (thread-safe via `sync.Mutex`) and returns the cached `*Config`. |
 | `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, and `PORT`. |
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
+| `models/user.go` | `package models`: Pure domain entity definition for `User`. |
 | `models/auth.go` | `package models`: Domain entities and DTOs for authentication (`LoginInput`, `UserResponse`, `LoginResponse`). |
-| `database/database.go` | `package database`: Dedicated data layer with in-memory thread-safe repository CRUD functions (`GetAllProducts`, `GetProductByID`, `CreateProduct`, `UpdateProduct`, `PatchProduct`, `DeleteProduct`, and `Reset`). |
-| `database/users.go` | `package database`: Defines `User` struct, thread-safe in-memory `users` slice, `(u User) Create()` receiver function, `GetUserByEmail`, and `ResetUsers`. |
+| `repo/product.go` | `package repo`: Defines `ProductRepo` interface, `ErrProductNotFound`, unexported in-memory `productRepo` struct, and `NewProductRepo() ProductRepo`. |
+| `repo/user.go` | `package repo`: Defines `UserRepo` interface, `ErrUserNotFound`, unexported in-memory `userRepo` struct, and `NewUserRepo() UserRepo`. |
 | `utils/response.go` | `package utils`: Reusable cross-package response utility functions (`SendData` for successful JSON responses, `SendError` for standard error JSON `{"message": "..."}`). |
 | `utils/jwt.go` | `package utils`: Pure Go standard-library HS256 JWT generator (`GenerateJWT`) and verifier (`VerifyJWT`) using `crypto/hmac`, `crypto/sha256`, and `encoding/base64`. |
 | `rest/server.go` | `package rest`: Defines `Server` struct (`cnf`, `productHandler`, `userHandler`), `NewServer(cnf, productHandler, userHandler)`, `(server *Server) Handler()`, and `(server *Server) Start()` to wire `mux`, global middleware, domain routes, and start the HTTP listener. |
-| `rest/handlers/product/handler.go` | `package product`: Defines `Handler` struct holding `auth *middleware.Auth` and `NewHandler(auth)` constructor. |
+| `rest/handlers/product/handler.go` | `package product`: Defines `Handler` struct holding `auth *middleware.Auth` and `productRepo repo.ProductRepo`, plus `NewHandler(auth, productRepo)` constructor. |
 | `rest/handlers/product/routes.go` | `package product`: Defines `(h *Handler) RegisterRoutes(mux, manager)` mapping public product reads and JWT-protected mutations via `h.auth.Authenticate`. |
-| `rest/handlers/product/get_product.go` | `package product`: `(h *Handler) GetAllProducts` and `GetProductByID` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/product/create_product.go` | `package product`: `(h *Handler) CreateProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/product/update_product.go` | `package product`: `(h *Handler) UpdateProduct` and `PatchProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/product/delete_product.go` | `package product`: `(h *Handler) DeleteProduct` using `database.*`, `utils.SendData`, and `utils.SendError`. |
-| `rest/handlers/user/handler.go` | `package user`: Defines `Handler` struct and `NewHandler()` constructor for user/auth endpoints. |
+| `rest/handlers/product/get_product.go` | `package product`: `(h *Handler) GetAllProducts` and `GetProductByID` using `h.productRepo.List()` / `Get(id)`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/product/create_product.go` | `package product`: `(h *Handler) CreateProduct` using `h.productRepo.Create(...)`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/product/update_product.go` | `package product`: `(h *Handler) UpdateProduct` and `PatchProduct` using `h.productRepo.Update(...)` / `Patch(...)`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/product/delete_product.go` | `package product`: `(h *Handler) DeleteProduct` using `h.productRepo.Delete(...)`, `utils.SendData`, and `utils.SendError`. |
+| `rest/handlers/user/handler.go` | `package user`: Defines `Handler` struct holding `userRepo repo.UserRepo` and `NewHandler(userRepo)` constructor. |
 | `rest/handlers/user/routes.go` | `package user`: Defines `(h *Handler) RegisterRoutes(mux, manager)` mapping `POST /users` and `POST /login`. |
-| `rest/handlers/user/create_user.go` | `package user`: `(h *Handler) CreateUser` decoding JSON into `database.User` and invoking `newUser.Create()`. |
-| `rest/handlers/user/login.go` | `package user`: `(h *Handler) Login` authenticating email/password, issuing a JWT via `config.GetConfig().JwtSecret`, and returning sanitized user data. |
+| `rest/handlers/user/create_user.go` | `package user`: `(h *Handler) CreateUser` decoding JSON into `models.User` and invoking `h.userRepo.Create(...)`. |
+| `rest/handlers/user/login.go` | `package user`: `(h *Handler) Login` authenticating via `h.userRepo.Find(email)` and issuing a JWT via `config.GetConfig().JwtSecret`. |
 | `rest/middleware/cors.go` | `package middleware`: Exported `CorsMiddleware` with preflight `OPTIONS` and caching. |
 | `rest/middleware/logger.go` | `package middleware`: Exported `LoggerMiddleware` with `responseRecorder` capturing method, path, status, and latency. |
 | `rest/middleware/manager.go` | `package middleware`: Exported `Manager` (`Use`, `Wrap`, `With`) and `Middleware` type to chain global and route-specific middlewares cleanly. |
@@ -319,6 +320,16 @@
   - `middleware.NewAuth(cnf)` encapsulates `cnf *config.Config` for JWT authentication without package-name stuttering.
   - `(a *Auth) Authenticate(next http.Handler) http.Handler` matches `middleware.Middleware`, allowing `product.NewHandler(auth)` to protect routes via `h.auth.Authenticate`.
 
+### 21. Interface & Repository Design Pattern (`repo/` Package)
+- **Decoupling Storage via Interfaces**:
+  - `repo.ProductRepo` and `repo.UserRepo` define persistence contracts (methods only, no storage details).
+  - Unexported structs `productRepo` and `userRepo` implement those interfaces using thread-safe in-memory slices (`sync.RWMutex`) and are returned from `repo.NewProductRepo()` and `repo.NewUserRepo()`.
+- **Implicit Interface Satisfaction & Dependency Injection**:
+  - Handlers (`product.Handler`, `user.Handler`) hold `repo.ProductRepo` and `repo.UserRepo` interfaces, injected from `cmd/serve.go`.
+  - Swapping in-memory storage for PostgreSQL/SQLite later requires only implementing the same interface on a new repo struct and updating `cmd/serve.go`—handlers remain untouched.
+- **Clean Domain Models**:
+  - Moved `User` out of `database/` into `models/user.go`, and deleted the old global-state `database/` package.
+
 ---
 
 ## 📡 Registered Endpoints
@@ -570,4 +581,10 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
 - **Session 27**:
   - Renamed `middleware.NewMiddlewares(cnf)` to `middleware.NewAuth(cnf)` (`type Auth struct`) and `AuthMiddleware` to `(a *Auth) Authenticate` in `rest/middleware/auth.go`, removing the redundant `rest/middleware/middlewares.go` file.
   - Updated `rest/handlers/product/handler.go`, `rest/handlers/product/routes.go`, and `cmd/serve.go` to wire `auth := middleware.NewAuth(cnf)` and `h.auth.Authenticate`.
+  - Verified project compiles and passes static checks (`go build ./...` and `go vet ./...`).
+- **Session 28**:
+  - Replaced the global-state `database/` folder with the Interface + Repository pattern in `repo/product.go` (`ProductRepo` interface + `NewProductRepo()`) and `repo/user.go` (`UserRepo` interface + `NewUserRepo()`).
+  - Moved `User` struct into `models/user.go` so `models/` owns all domain entities cleanly.
+  - Updated `product.Handler` and `user.Handler` (and all their methods) to depend on `repo.ProductRepo` and `repo.UserRepo` interfaces instead of calling `database.*`.
+  - Wired `productRepo` and `userRepo` in `cmd/serve.go` and deleted the `database/` folder.
   - Verified project compiles and passes static checks (`go build ./...` and `go vet ./...`).

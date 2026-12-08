@@ -5,17 +5,21 @@ import (
 	"net/http"
 	"strconv"
 
-	"go-first-project/database"
+	"go-first-project/repo"
 	"go-first-project/utils"
 )
 
-// GetAllProducts fetches all products from the database.
+// GetAllProducts fetches all products from the repository.
 func (h *Handler) GetAllProducts(w http.ResponseWriter, r *http.Request) {
-	products := database.GetAllProducts()
+	products, err := h.productRepo.List()
+	if err != nil {
+		utils.SendError(w, http.StatusInternalServerError, "Failed to fetch products")
+		return
+	}
 	utils.SendData(w, http.StatusOK, products)
 }
 
-// GetProductByID retrieves a single product by its ID from the database.
+// GetProductByID retrieves a single product by its ID from the repository.
 func (h *Handler) GetProductByID(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
@@ -24,9 +28,9 @@ func (h *Handler) GetProductByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	product, err := database.GetProductByID(id)
+	product, err := h.productRepo.Get(id)
 	if err != nil {
-		if errors.Is(err, database.ErrNotFound) {
+		if errors.Is(err, repo.ErrProductNotFound) {
 			utils.SendError(w, http.StatusNotFound, "Product not found")
 			return
 		}
