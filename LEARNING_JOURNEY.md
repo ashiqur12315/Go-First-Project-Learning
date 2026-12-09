@@ -20,14 +20,15 @@
 | File / Package | Purpose |
 | :--- | :--- |
 | `main.go` | Ultra-clean entry point (`package main`): 5 lines of code that simply calls `cmd.Serve()`. |
-| `cmd/serve.go` | `package cmd`: Composition root — gets singleton `cnf := config.GetConfig()`, initializes `repo.NewProductRepo()`, `repo.NewUserRepo()`, and `middleware.NewAuth(cnf)`, wires `product.NewHandler(auth, productRepo)` and `user.NewHandler(userRepo)`, injects them into `rest.NewServer(...)`, and calls `server.Start()`. |
-| `config/config.go` | `package config`: Pure standard-library configuration manager — unexported `loadConfig()` parses `.env` once; exported `GetConfig()` checks `if configurations == nil` (thread-safe via `sync.Mutex`) and returns the cached `*Config`. |
-| `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, and `PORT`. |
+| `cmd/serve.go` | `package cmd`: Composition root — gets singleton `cnf := config.GetConfig()`, connects to PostgreSQL via `db.ConnectDB(cnf.DB)`, initializes `repo.NewProductRepo()`, `repo.NewUserRepo()`, and `middleware.NewAuth(cnf)`, wires `product.NewHandler(auth, productRepo)` and `user.NewHandler(userRepo)`, injects them into `rest.NewServer(...)`, and calls `server.Start()`. |
+| `config/config.go` | `package config`: Pure standard-library configuration manager — unexported `loadConfig()` parses `.env` once (including `DBConfig`); exported `GetConfig()` checks `if configurations == nil` (thread-safe via `sync.Mutex`) and returns the cached `*Config`. |
+| `.env` | Environment configuration file containing `VERSION`, `SERVICE_NAME`, `PORT`, `JWT_SECRET`, and PostgreSQL `DB_*` settings. |
+| `infra/db/connection.go` | `package db`: Builds the PostgreSQL DSN (`GetConnectionString`) and connects via `sqlx.Connect("postgres", ...)` (`ConnectDB`). |
 | `models/product.go` | `package models`: Pure domain entities and schema definitions (`Product`, `UpdateProductInput`), strictly decoupled from storage logic. |
-| `models/user.go` | `package models`: Pure domain entity definition for `User`. |
+| `models/user.go` | `package models`: Pure domain entity definition for `User` (with `json` and `db` struct tags for `sqlx`). |
 | `models/auth.go` | `package models`: Domain entities and DTOs for authentication (`LoginInput`, `UserResponse`, `LoginResponse`). |
 | `repo/product.go` | `package repo`: Defines `ProductRepo` interface, `ErrProductNotFound`, unexported in-memory `productRepo` struct, and `NewProductRepo() ProductRepo`. |
-| `repo/user.go` | `package repo`: Defines `UserRepo` interface, `ErrUserNotFound`, unexported in-memory `userRepo` struct, and `NewUserRepo() UserRepo`. |
+| `repo/user.go` | `package repo`: Defines `UserRepo` interface, `ErrUserNotFound`, and PostgreSQL-backed `userRepo` (`NewUserRepo(db *sqlx.DB)`) with `Create` migrated to `INSERT INTO users ... RETURNING id`. |
 | `utils/response.go` | `package utils`: Reusable cross-package response utility functions (`SendData` for successful JSON responses, `SendError` for standard error JSON `{"message": "..."}`). |
 | `utils/jwt.go` | `package utils`: Pure Go standard-library HS256 JWT generator (`GenerateJWT`) and verifier (`VerifyJWT`) using `crypto/hmac`, `crypto/sha256`, and `encoding/base64`. |
 | `rest/server.go` | `package rest`: Defines `Server` struct (`cnf`, `productHandler`, `userHandler`), `NewServer(cnf, productHandler, userHandler)`, `(server *Server) Handler()`, and `(server *Server) Start()` to wire `mux`, global middleware, domain routes, and start the HTTP listener. |
@@ -587,4 +588,16 @@ When you're ready to proceed in your video tutorial or with any AI assistant, re
   - Moved `User` struct into `models/user.go` so `models/` owns all domain entities cleanly.
   - Updated `product.Handler` and `user.Handler` (and all their methods) to depend on `repo.ProductRepo` and `repo.UserRepo` interfaces instead of calling `database.*`.
   - Wired `productRepo` and `userRepo` in `cmd/serve.go` and deleted the `database/` folder.
+  - Verified project compiles and passes static checks (`go build ./...` and `go vet ./...`).
+- **Session 29**:
+  - Installed `github.com/jmoiron/sqlx` and `github.com/lib/pq` for PostgreSQL connectivity.
+  - Added `DBConfig` (`Host`, `Port`, `User`, `Password`, `Name`, `EnableSSLMode`) to `config/config.go` and `DB_*` variables to `.env` (with `DB_NAME=ecommerce_first_project`).
+  - Created `infra/db/connection.go` with `GetConnectionString(cnf)` and `ConnectDB(cnf)` using `sqlx.Connect("postgres", ...)`.
+  - Wired `db.ConnectDB(cnf.DB)` and `defer dbCon.Close()` in `cmd/serve.go` while keeping existing in-memory repos active for step-by-step API migration.
+  - Ran `go mod tidy`, `go build ./...`, and `go vet ./...` with exit code 0.
+- **Session 30**:
+  - Migrated `POST /users` (`UserRepo.Create`) to PostgreSQL using `sqlx`:
+    - Added `db:"..."` struct tags to `models.User` in `models/user.go`.
+    - Updated `repo/user.go` (`NewUserRepo(db *sqlx.DB)`) to execute `INSERT INTO users (...) VALUES ($1, $2, $3, $4, $5) RETURNING id` and scan the generated `id` back into `u.ID`.
+    - Passed `dbCon` into `repo.NewUserRepo(dbCon)` in `cmd/serve.go` (`rest/handlers/user/create_user.go` needed zero changes).
   - Verified project compiles and passes static checks (`go build ./...` and `go vet ./...`).

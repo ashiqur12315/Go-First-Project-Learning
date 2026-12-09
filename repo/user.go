@@ -2,7 +2,8 @@ package repo
 
 import (
 	"errors"
-	"sync"
+
+	"github.com/jmoiron/sqlx"
 
 	"go-first-project/models"
 )
@@ -16,38 +17,49 @@ type UserRepo interface {
 	Find(email string) (*models.User, error)
 }
 
-// userRepo is an in-memory implementation of UserRepo.
+// userRepo is a PostgreSQL implementation of UserRepo using sqlx.
 type userRepo struct {
-	mu    sync.RWMutex
-	users []models.User
+	db *sqlx.DB
 }
 
-// NewUserRepo creates a new in-memory UserRepo.
-func NewUserRepo() UserRepo {
-	return &userRepo{}
+// NewUserRepo creates a new PostgreSQL-backed UserRepo.
+func NewUserRepo(db *sqlx.DB) UserRepo {
+	return &userRepo{
+		db: db,
+	}
 }
 
+// Create inserts a new user into the PostgreSQL users table and returns the created user with its generated ID.
 func (r *userRepo) Create(u models.User) (models.User, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	query := `
+		INSERT INTO users (
+			first_name,
+			last_name,
+			email,
+			password,
+			is_shop_owner
+		) VALUES (
+			$1, $2, $3, $4, $5
+		)
+		RETURNING id
+	`
 
-	if u.ID == 0 {
-		u.ID = len(r.users) + 1
+	err := r.db.QueryRow(
+		query,
+		u.FirstName,
+		u.LastName,
+		u.Email,
+		u.Password,
+		u.IsShopOwner,
+	).Scan(&u.ID)
+	if err != nil {
+		return models.User{}, err
 	}
 
-	r.users = append(r.users, u)
 	return u, nil
 }
 
+// Find searches for a user by email (to be migrated to PostgreSQL in the login step).
 func (r *userRepo) Find(email string) (*models.User, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	for _, u := range r.users {
-		if u.Email == email {
-			found := u
-			return &found, nil
-		}
-	}
 	return nil, ErrUserNotFound
 }

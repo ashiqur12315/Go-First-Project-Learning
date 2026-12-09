@@ -3,9 +3,20 @@ package config
 import (
 	"bufio"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 )
+
+// DBConfig holds PostgreSQL database connection settings.
+type DBConfig struct {
+	Host          string
+	Port          string
+	User          string
+	Password      string
+	Name          string
+	EnableSSLMode bool
+}
 
 // Config holds all application configuration values.
 type Config struct {
@@ -13,6 +24,7 @@ type Config struct {
 	ServiceName string
 	Port        string
 	JwtSecret   string
+	DB          *DBConfig
 }
 
 var (
@@ -72,11 +84,26 @@ func getEnv(key, fallback string) string {
 func loadConfig() {
 	_ = LoadEnv(".env")
 
+	enableSSL, err := strconv.ParseBool(getEnv("DB_ENABLE_SSL_MODE", "false"))
+	if err != nil {
+		enableSSL = false
+	}
+
+	dbConfig := &DBConfig{
+		Host:          getEnv("DB_HOST", "localhost"),
+		Port:          getEnv("DB_PORT", "5432"),
+		User:          getEnv("DB_USER", "postgres"),
+		Password:      getEnv("DB_PASSWORD", "postgres"),
+		Name:          getEnv("DB_NAME", "ecommerce_first_project"),
+		EnableSSLMode: enableSSL,
+	}
+
 	configurations = &Config{
 		Version:     getEnv("VERSION", "1.0.0"),
 		ServiceName: getEnv("SERVICE_NAME", "product-service"),
 		Port:        getEnv("PORT", "8080"),
 		JwtSecret:   getEnv("JWT_SECRET", "super-secret-jwt-key-for-learning"),
+		DB:          dbConfig,
 	}
 }
 
